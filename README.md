@@ -1,6 +1,6 @@
 # ShopEase Data Warehouse
 
-An end-to-end data engineering project that takes a messy e-commerce CSV, cleans it through a modular ETL pipeline, loads it into a PostgreSQL star schema, and orchestrates it nightly with Apache Airflow.
+Built an end-to-end data warehouse using Python, PostgreSQL, Airflow, Docker, and Metabase. The pipeline processes 10,000+ messy e-commerce records into an analytics-ready star schema with automated orchestration and dashboard reporting.
 
 This project was built as part of the **Data Engineering Course (Weeks 1–6)** and applies concepts ranging from data types and constraints to Airflow orchestration on a single, real-world dirty dataset.
 
@@ -14,6 +14,7 @@ This project was built as part of the **Data Engineering Course (Weeks 1–6)** 
 - [How to Run](#how-to-run)
 - [Key Design Decisions](#key-design-decisions)
 - [Results](#results)
+- [Dashboard](#dashboard)
 - [License](#license)
 
 ---
@@ -33,6 +34,33 @@ An e-commerce company exports its daily orders as a CSV. The export is dirty:
 - Duplicate order IDs across runs
 
 Excel silently ignores many of these problems. Databases do not. This project builds the pipeline that makes the data trustworthy.
+
+---
+
+## Dataset
+
+The raw data comes from a Kaggle dataset used to simulate a messy e-commerce order export.
+
+**Download:** [ShopEase Raw Orders Dataset](https://www.kaggle.com/datasets/mernahabib/shopease-raw-orders-dataset)
+
+After downloading, place the CSV here:
+
+```text
+data/raw/orders.csv
+```
+
+---
+
+## Tech Stack
+
+- Python
+- PostgreSQL
+- SQLAlchemy
+- Pandas
+- Apache Airflow
+- Docker
+- Metabase
+- Git/GitHub
 
 ---
 
@@ -65,14 +93,20 @@ Excel silently ignores many of these problems. Databases do not. This project bu
 └──────────┬──────────┘
            │
            ▼
-┌─────────────────────┐
-│ Airflow DAG         │
-│ extract_and_load_dims
-│ transform
-│ quality_gate
-│ load_facts
-│ verify_counts
-└─────────────────────┘
+┌───────────────────────┐
+│ Airflow DAG           │
+│ extract_and_load_dims │
+│ transform             │
+│ quality_gate          │
+│ load_facts            │
+│ verify_counts         │
+└─────────┬─────────────┘
+          │
+          ▼
+┌───────────────────────┐
+│ ANALYTICS             │
+│ SQL + Metabase        │ 
+└───────────────────────┘
 ```
 
 ---
@@ -147,26 +181,42 @@ pip install -r requirements.txt
 
 ### 3. Create Database
 
-```bash
 psql -U postgres -c "CREATE DATABASE Shopease;"
 
+Run the SQL files in this order:
+
+| Step | File | Purpose |
+| :--- | :--- | :--- |
+| 1 | [`sql/oltp_schema.sql`](sql/oltp_schema.sql) | Create the raw OLTP layer |
+| 2 | [`sql/dimensions.sql`](sql/dimensions.sql) | Create dimension tables |
+| 3 | [`sql/fact_orders.sql`](sql/fact_orders.sql) | Create fact table and foreign keys |
+| 4 | [`sql/etl_watermark.sql`](sql/etl_watermark.sql) | Create watermark tracking table |
+
+Then execute them:
+
+```bash
 psql -U postgres -d Shopease -f sql/oltp_schema.sql
 psql -U postgres -d Shopease -f sql/dimensions.sql
 psql -U postgres -d Shopease -f sql/fact_orders.sql
 psql -U postgres -d Shopease -f sql/etl_watermark.sql
-psql -U postgres -d Shopease -f sql/aggregation.sql
-psql -U postgres -d Shopease -f sql/indexes.sql
-psql -U postgres -d Shopease -f sql/views.sql
-
 ```
+### Analytical SQL
+
+| File | What it Shows |
+| :--- | :--- |
+| [`sql/aggregation.sql`](sql/aggregation.sql) | GROUP BY, HAVING, joins, aggregations  |
+| [`sql/indexes.sql`](sql/indexes.sql) | CREATE INDEX and performance tuning examples |
+| [`sql/views.sql`](sql/views.sql) | Analyst-facing views and reporting layer |
+
 
 ### 4. Add Dataset
 
-Place:
+Download the dataset from Kaggle (see the Dataset section above) and place it at:
 
 ```text
 data/raw/orders.csv
 ```
+---
 
 ### 5. Load Raw CSV
 
