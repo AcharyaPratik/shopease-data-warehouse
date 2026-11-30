@@ -1,0 +1,16 @@
+__pycache__/
+*.pyc
+env/
+venv/
+.venv/
+logs/*
+!logs/.gitkeep
+config/airflow.cfg
+airflow.cfg
+airflow.db
+.env
+!.env.example
+data/raw/*.csv
+!data/raw/.gitkeep
+.DS_Store
+Thumbs.db
