@@ -62,35 +62,80 @@ Create an admin account. Because the metadata is stored in Postgres, your accoun
 
 # Dashboard: ShopEase Executive Overview
 
-Eight cards organized into four themes: revenue, operations, pricing, and customer.
+Ten cards organized into four themes: Executive KPIs, Advanced Time-Series (Window Functions), Product & Pricing, and Operations.
 
-## Revenue
+## Executive KPIs
+
+| Card | Visualization | Description |
+|--------|--------|--------|
+| **Total Delivered Revenue** | Number | Overall revenue ($24.4M) |
+| **Average Order Value (AOV)** | Number | Average spend per order ($3,344) |
+| **Repeat Customer Rate (%)** | Number | Loyalty metric (90.68% repeat rate) |
+| **Order Status Distribution** | Pie | Ratio of Delivered vs. Pending vs. Cancelled |
+
+**SQL Equivalent for Repeat Rate:**
+```sql
+WITH customer_orders AS (
+    SELECT customer_key, COUNT(order_id) AS order_count
+    FROM warehouse.fact_orders
+    WHERE order_status = 'Delivered'
+    GROUP BY customer_key
+)
+SELECT COUNT(CASE WHEN order_count > 1 THEN 1 END)::numeric / COUNT(*)::numeric * 100
+FROM customer_orders;
+```
+
+
+## Advanced Time-Series Insights
 
 | Card | Visualization | SQL Equivalent |
 |--------|--------|--------|
-| **Total Delivered Revenue** | Number | `SELECT SUM(total_amount) FROM warehouse.fact_orders WHERE order_status = 'Delivered';` |
-| **Revenue by City** | Bar | `SELECT c.city, SUM(f.total_amount) FROM warehouse.fact_orders f JOIN warehouse.dim_customer c USING (customer_key) WHERE f.order_status = 'Delivered' GROUP BY 1 ORDER BY 2 DESC;` |
-| **Monthly Revenue Trend** | Line | `SELECT TO_CHAR(dd.full_date, 'YYYY-MM') AS month, SUM(f.total_amount) FROM warehouse.fact_orders f JOIN warehouse.dim_date dd USING (date_key) WHERE f.order_status = 'Delivered' GROUP BY 1 ORDER BY 1;` |
+| **30-Day Running Average** | Line | Smooths out daily volatility to show the true growth trend |
+| **Month-over-Month (MoM) Growth** | Bar | Percentage revenue growth compared to the previous month |
+
+**SQL Equivalent for 30-Day Moving Average:**
+```sql
+WITH daily_revenue AS (
+    SELECT dd.full_date, SUM(f.total_amount) AS daily_revenue
+    FROM warehouse.fact_orders f
+    JOIN warehouse.dim_date dd ON f.date_key = dd.date_key
+    WHERE f.order_status = 'Delivered'
+    GROUP BY dd.full_date
+)
+SELECT 
+    full_date,
+    daily_revenue,
+    AVG(daily_revenue) OVER (ORDER BY full_date ROWS BETWEEN 29 PRECEDING AND CURRENT ROW) AS thirty_day_moving_avg
+FROM daily_revenue;
+```
+
+**SQL Equivalent for MoM Growth:**
+```sql
+WITH monthly_revenue AS (
+    SELECT DATE_TRUNC('month', dd.full_date) AS month, SUM(f.total_amount) AS revenue
+    FROM warehouse.fact_orders f
+    JOIN warehouse.dim_date dd ON f.date_key = dd.date_key
+    WHERE f.order_status = 'Delivered'
+    GROUP BY 1
+)
+SELECT month, revenue,
+    ((revenue - LAG(revenue) OVER (ORDER BY month)) / LAG(revenue) OVER (ORDER BY month)) * 100 AS mom_growth_pct
+FROM monthly_revenue;
+```
+
+## Product & Pricing Strategy
+
+| Card | Visualization | SQL Equivalent |
+|--------|--------|--------|
+| **Top 10 Products (Pareto)** | Bar | Proves the 80/20 rule (Laptops = 42% of revenue) |
+| **Revenue by Discount Tier** | Bar | Impact of promotions on revenue |
 
 ## Operations
 
 | Card | Visualization | SQL Equivalent |
 |--------|--------|--------|
-| **Order Status Distribution** | Pie | `SELECT order_status, COUNT(*) FROM warehouse.fact_orders GROUP BY 1;` |
-| **Returns by Category** | Bar | `SELECT p.category, COUNT(*) FROM warehouse.fact_orders f JOIN warehouse.dim_product p USING (product_key) WHERE f.quantity < 0 GROUP BY 1 ORDER BY 2 DESC;` |
-
-## Pricing
-
-| Card | Visualization | SQL Equivalent |
-|--------|--------|--------|
-| **Revenue by Discount Tier** | Bar | `SELECT discount, SUM(total_amount) FROM warehouse.fact_orders WHERE order_status = 'Delivered' GROUP BY 1 ORDER BY 1 NULLS LAST;` |
-
-## Customer & Product
-
-| Card | Visualization | SQL Equivalent |
-|--------|--------|--------|
-| **Top 10 Products by Revenue** | Row | `SELECT p.product_name, SUM(f.total_amount) FROM warehouse.fact_orders f JOIN warehouse.dim_product p USING (product_key) WHERE f.order_status = 'Delivered' GROUP BY 1 ORDER BY 2 DESC LIMIT 10;` |
-| **Avg Rating by Category** | Bar | `SELECT p.category, AVG(f.rating) FROM warehouse.fact_orders f JOIN warehouse.dim_product p USING (product_key) WHERE f.rating IS NOT NULL GROUP BY 1 ORDER BY 2 DESC;` |
+| **Returns by Category** | Bar | Highlights which products have quality issues (quantity < 0) |
+| **Revenue by City** | Bar | Geographical performance (Cairo, Alexandria, etc.) |
 
 ---
 
@@ -189,5 +234,4 @@ The dashboard proves:
 - The star schema is queryable by a real BI tool.
 - Every foreign key works.
 - Data quality fixes are visible and measurable.
-
-If any card fails to render, the schema likely contains a broken relationship, missing key, or constraint issue.
+- Advanced SQL (Window Functions) generates actionable business insights.

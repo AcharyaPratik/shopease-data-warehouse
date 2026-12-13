@@ -32,7 +32,6 @@ def extract_customer(conn):
             ) AS city
         FROM oltp_orders
         WHERE customer_id IS NOT NULL
-          -- Filter out ages that would violate dim_customer constraints
           AND (customer_age IS NULL OR customer_age BETWEEN 18 AND 100)
     """
     return extract(conn, sql)

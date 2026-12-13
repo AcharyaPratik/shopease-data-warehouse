@@ -9,7 +9,10 @@ This project was built as part of the **Data Engineering Course (Weeks 1–6)** 
 ## Table of Contents
 
 - [The Problem](#the-problem)
+- [Dataset](#dataset)
+- [Tech Stack](#tech-stack)
 - [Architecture](#architecture)
+- [Orchestration with Airflow](#orchestration-with-airflow)
 - [Project Structure](#project-structure)
 - [How to Run](#how-to-run)
 - [Key Design Decisions](#key-design-decisions)
@@ -48,6 +51,8 @@ After downloading, place the CSV here:
 ```text
 data/raw/orders.csv
 ```
+
+> **Note:** The raw CSV is intentionally **not committed** to this repository. Kaggle datasets cannot be redistributed, and production pipelines read from a source system rather than from files inside the repo. The `.gitignore` excludes `data/raw/*.csv`, but the `data/raw/` folder is kept (via `.gitkeep`) so the pipeline knows where to read from.
 
 ---
 
@@ -111,11 +116,56 @@ data/raw/orders.csv
 
 ---
 
+## Orchestration with Airflow
+
+The pipeline is scheduled and monitored using Apache Airflow. The DAG `shopease_warehouse_pipeline` runs the five stages in order:
+
+```text
+extract_and_load_dims → transform → quality_gate → load_facts → verify_counts
+```
+
+### Graph View
+
+DAG structure with all tasks succeeding:
+
+![Airflow Graph View](docs/screenshots/airflow_graph.png)
+
+### Grid View
+
+Task execution history and run status:
+
+![Airflow Grid View](docs/screenshots/airflow_grid.png)
+
+### Key Orchestration Features
+
+| Feature | Implementation |
+| :--- | :--- |
+| **Schedule** | `@daily` (runs once per day) |
+| **Retries** | `retries=2`, `retry_delay=5 minutes` |
+| **Idempotency** | `ON CONFLICT DO NOTHING` prevents duplicate loads |
+| **Quality Gate** | `quality_gate` fails the DAG if any validation check fails |
+| **Post-load Check** | `verify_counts` ensures `fact_orders` contains data after loading |
+| **Incremental Processing** | Uses `etl_watermark` to load only new records |
+| **Monitoring** | Airflow UI provides task logs, run history, and retry tracking |
+
+### Why Airflow?
+
+Airflow turns a collection of Python scripts into a production-style workflow by providing:
+
+- Scheduling
+- Dependency management
+- Automatic retries
+- Monitoring and logging
+- Failure alerts
+- Re-runnable, idempotent pipelines
+
+This allows the same ETL process to run reliably on a schedule without manual intervention.
+
+---
+
 ## Project Structure
 
 ```text
-.
-.
 .
 ├── dags/
 │   └── shopease_pipeline.py
@@ -373,27 +423,27 @@ Every skipped row is logged with the reason.
 
 ## Dashboard
 
-![ShopEase Executive Dashboard](docs/screenshots/dashboard1.png)
+![ShopEase Executive Dashboard1](docs/screenshots/dashboard1.png)
 
-![ShopEase Executive Dashboard](docs/screenshots/dashboard2.png)
+![ShopEase Executive Dashboard2](docs/screenshots/dashboard2.png)
 
-A Metabase dashboard connected to the `warehouse` schema, with 8 cards organized into four themes:
+A Metabase dashboard connected to the `warehouse` schema, with 10 cards organized into four themes:
 
-### Revenue
-- Total Delivered Revenue (KPI number)
-- Revenue by City (bar)
-- Monthly Revenue Trend (line)
+### Executive KPIs
+- Total Delivered Revenue: $24.4M
+- Average Order Value (AOV): $3,344
+- Repeat Customer Rate: 90.68%
+- Order Status Distribution: Delivered vs Pending vs Cancelled
 
-### Operations
-- Order Status Distribution (pie)
-- Returns by Category (bar)
+### Advanced Time-Series Insights
+- 30-Day Running Average: Uses SQL Window Functions (AVG OVER (ROWS BETWEEN...)) to smooth daily volatility and show the true trend.
+- Month-over-Month (MoM) Growth: Uses the LAG() function to calculate percentage growth compared to the previous month.
 
-### Pricing
-- Revenue by Discount Tier (bar)
-
-### Customer & Product
-- Top 10 Products by Revenue (row)
-- Avg Rating by Category (bar)
+### Product, Pricing & Operations
+- Top 10 Products (Pareto Analysis): Proved the 80/20 rule (Laptops drive 42% of revenue, top 11 products drive 78.7%).
+- Revenue by Discount Tier: Analyzes the impact of promotions.
+- Returns by Category: Tracks quality issues in Fashion, Electronics, etc.
+- Revenue by City: Geographic performance.
 
 A global **Category** filter lets a viewer drill into Electronics, Fashion, Home, etc. with one click.
 
