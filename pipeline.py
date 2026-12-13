@@ -2,6 +2,7 @@
 import logging
 import time
 import sys
+import argparse
 import pandas as pd
 import psycopg2
 from psycopg2.extras import RealDictCursor
@@ -28,7 +29,6 @@ from load import (
     update_watermark,
 )
 
-# Configure logging ONLY here (Week 5 Slide 10)
 logging.basicConfig(
     level=logging.INFO,
     format=LOG_FORMAT,
@@ -113,14 +113,74 @@ def verify_counts():
         conn.close()
 
 
-def run_pipeline():
-    """Kept for local use: `python pipeline.py` still works."""
-    run_extract_and_load_dimensions()
-    result = run_transform()
-    if result:
-        run_quality(result["fact_rows"])
-        run_load_facts(result["fact_rows"], result["new_watermark"])
+def reset_warehouse_for_full_reload():
+    """Reset watermark and truncate fact_orders for a clean full reload."""
+    conn = psycopg2.connect(DB_URL)
+    try:
+        with conn.cursor() as cur:
+            logger.info("FULL MODE: Resetting etl_watermark to 1900-01-01...")
+            cur.execute(
+                "UPDATE etl_watermark SET last_processed = '1900-01-01' WHERE id = 1;"
+            )
+            logger.info("FULL MODE: Truncating warehouse.fact_orders...")
+            cur.execute("TRUNCATE warehouse.fact_orders;")
+        conn.commit()
+        logger.info("FULL MODE: Warehouse reset complete.")
+    except Exception as e:
+        conn.rollback()
+        logger.error(f"Failed to reset warehouse: {e}")
+        raise
+    finally:
+        conn.close()
+
+
+def run_pipeline(mode="incremental"):
+    """
+    Run the full ETL pipeline.
+    - mode='incremental' (default): only new orders since last watermark
+    - mode='full': truncate fact_orders, reset watermark, reload everything
+    """
+    logger.info("=" * 60)
+    logger.info(f"ShopEase Pipeline starting — MODE: {mode.upper()}")
+    logger.info("=" * 60)
+    t0 = time.time()
+
+    try:
+        if mode == "full":
+            reset_warehouse_for_full_reload()
+
+        run_extract_and_load_dimensions()
+
+        result = run_transform()
+
+        if result:
+            run_quality(result["fact_rows"])
+            run_load_facts(result["fact_rows"], result["new_watermark"])
+        else:
+            logger.info("No new data to process.")
+
+        verify_counts()
+
+        logger.info("=" * 60)
+        logger.info(f"Pipeline finished successfully in {time.time() - t0:.2f}s.")
+        logger.info("=" * 60)
+        return 0
+
+    except DataQualityError as e:
+        logger.error(f"PIPELINE HALTED BY QUALITY GATE: {e}")
+        return 1
+    except Exception as e:
+        logger.critical(f"PIPELINE FAILED: {e}", exc_info=True)
+        return 1
 
 
 if __name__ == "__main__":
-    sys.exit(run_pipeline())
+    parser = argparse.ArgumentParser(description="ShopEase ETL Pipeline")
+    parser.add_argument(
+        "--mode",
+        choices=["incremental", "full"],
+        default="incremental",
+        help="Run mode: 'incremental' (default) or 'full' (truncate + reload all data)",
+    )
+    args = parser.parse_args()
+    sys.exit(run_pipeline(mode=args.mode))

@@ -284,20 +284,25 @@ Done. 10020 rows loaded.
 
 ### 6. Run Pipeline
 
+By default, the pipeline runs in **incremental** mode (only loading new data):
+
 ```bash
 python pipeline.py
+```
+
+To rebuild the warehouse from scratch (e.g., after fixing a transformation bug or for initial backfilling), run the full mode:
+
+```bash
+python pipeline.py --mode full
 ```
 
 Expected logs:
 
 ```text
-INFO [pipeline] STEP 1: Extracting dimension candidates...
-INFO [extract] Extracted 9913 rows from the table.
-INFO [load] 1988 inserted to dim_customer
-INFO [transform] Transformed 9392 rows, skipped 105
-INFO [quality] All 5 quality checks passed.
-INFO [load] 9379 inserted to fact_orders
-INFO [pipeline] Pipeline finished successfully.
+INFO [pipeline] ShopEase Pipeline starting — MODE: INCREMENTAL
+INFO [extract] Extracted 0 rows from the table.
+INFO [pipeline] No new orders.
+INFO [pipeline] fact_orders total: 9379 rows
 ```
 
 ### 7. Run Airflow
@@ -396,6 +401,14 @@ NUMERIC(10,2)
 ```
 
 to avoid floating-point precision issues.
+
+### 8. Dual-Mode Execution (Full vs. Incremental)
+
+The pipeline supports two execution modes. 
+
+The daily Airflow schedule runs in `incremental` mode (using the `etl_watermark`). 
+
+However, a `--mode full` flag is available for local development and historical backfills. It truncates the fact table, resets the watermark to `1900-01-01`, and reloads the entire history safely.
 
 ---
 
